@@ -169,6 +169,7 @@ class AnalyticsState(InventoryState):
                 {
                     "name": cat,
                     "value": round(float(agg["value"]), 2),
+                    "value_fmt": f"₱{float(agg['value']):,.0f}",
                     "units": int(agg["units"]),
                     "fill": color,
                 }
@@ -194,10 +195,13 @@ class AnalyticsState(InventoryState):
 
     @rx.var(cache=True)
     def movement_flow_chart_data(self) -> list[dict[str, Any]]:
-        """Reactive BarChart dataset: Inbound (IN) vs Outbound (OUT) movement volume by SKU."""
+        """Reactive BarChart dataset: Inbound (IN) vs Outbound (OUT) flow for active non-trashed SKUs."""
+        active_skus = {i["sku"] for i in self.active_items}
         agg: dict[str, dict[str, int]] = {}
         for mv in self.stock_movements:
-            sku = mv["sku"] or "SKU"
+            sku = mv["sku"] or ""
+            if not sku or (active_skus and sku not in active_skus):
+                continue
             bucket = agg.setdefault(sku, {"inbound": 0, "outbound": 0})
             delta = abs(int(mv["quantity_delta"]))
             if mv["movement_type"] == "IN":
@@ -224,8 +228,15 @@ class AnalyticsState(InventoryState):
         return len(self.telemetry_points) > 0
 
     def seed_initial_telemetry(self) -> None:
-        """Populate an immediate baseline snapshot so the live stream chart renders right away."""
-        if self.telemetry_points:
+        """Populate or refresh an immediate baseline snapshot once live inventory is loaded."""
+        if (
+            self.telemetry_points
+            and not (
+                len(self.telemetry_points) == 1
+                and self.telemetry_points[0].get("stock_units", 0) == 0
+                and self.total_units_in_stock > 0
+            )
+        ):
             return
         now_label = datetime.datetime.now().strftime("%H:%M:%S")
         self.telemetry_points = [
@@ -236,15 +247,17 @@ class AnalyticsState(InventoryState):
                 "low_stock": self.low_stock_count,
                 "pending_pos": self.pending_orders_count + self.processing_orders_count,
                 "active_drafts": self.active_carts_count,
-                "latency_ms": self.stream_latency_ms or 1.4,
+                "latency_ms": self.stream_latency_ms or 1.0,
             }
         ]
         self.stream_last_tick_fmt = now_label
 
-    def open_analytics_tab(self) -> None:
-        """Switch to Analytics tab and ensure an immediate telemetry baseline exists."""
+    def open_analytics_tab(self):
+        """Switch to Analytics tab, refresh baseline telemetry, and auto-sync live FX once."""
         self.set_admin_active_tab("analytics")
         self.seed_initial_telemetry()
+        if self._last_fx_fetch_ts == 0.0 and not self.is_fetching_fx:
+            return AnalyticsState.fetch_live_fx_rates
 
     def stop_live_telemetry_stream(self) -> None:
         """Signal any active background telemetry loop to stop gracefully."""
@@ -253,7 +266,7 @@ class AnalyticsState(InventoryState):
 
     @rx.event(background=True)
     async def toggle_live_telemetry_stream(self):
-        """Non-blocking background task streaming live SQLite telemetry every 2.5s with state locking."""
+        """Non-blocking background task streaming live Supabase telemetry every 2.5s with state locking."""
         async with self:
             if self._stream_running:
                 self._stream_running = False
@@ -263,6 +276,21 @@ class AnalyticsState(InventoryState):
             self._stream_tick_count = 0
             self.is_streaming = True
             self.stream_error = ""
+            # Seed immediate baseline point so chart renders instantly before first remote round-trip
+            if not self.telemetry_points:
+                now_lbl = datetime.datetime.now().strftime("%H:%M:%S")
+                self.telemetry_points = [
+                    {
+                        "time": now_lbl,
+                        "stock_units": self.total_units_in_stock,
+                        "inv_value_k": round(self.total_inventory_value_num / 1000.0, 2),
+                        "low_stock": self.low_stock_count,
+                        "pending_pos": self.pending_orders_count + self.processing_orders_count,
+                        "active_drafts": self.active_carts_count,
+                        "latency_ms": self.stream_latency_ms or 1.0,
+                    }
+                ]
+                self.stream_last_tick_fmt = now_lbl
 
         try:
             for _ in range(MAX_STREAM_TICKS):
