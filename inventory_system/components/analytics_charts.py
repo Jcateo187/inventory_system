@@ -248,7 +248,7 @@ def _live_telemetry_stream_card() -> rx.Component:
     return _chart_card(
         "NON-BLOCKING BACKGROUND STREAM",
         "Live Warehouse Telemetry Feed",
-        "Streams SQLite stock totals & query latency asynchronously using background state locking.",
+        "Streams live Supabase stock totals & query latency asynchronously using background state locking.",
         body,
         controls,
     )
@@ -516,7 +516,7 @@ def _movement_flow_bar_chart_card() -> rx.Component:
     return _chart_card(
         "STOCK LEDGER ANALYTICS",
         "Inbound vs. Outbound Unit Flow",
-        "Aggregated restocks, returns, and PO dispatches from the immutable SQLite ledger.",
+        "Aggregated restocks, returns, and PO dispatches from the live immutable Supabase ledger.",
         body,
         rx.badge(
             f"{InventoryState.total_movements_count} Entries",

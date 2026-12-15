@@ -52,12 +52,12 @@ MAX_STREAM_TICKS = 120
 
 
 def _collect_live_warehouse_snapshot() -> dict[str, Any]:
-    """Read live SQLite warehouse metrics off the main event loop and measure DB query latency."""
+    """Read live database warehouse metrics off the main event loop and measure DB query latency."""
     t0 = time.perf_counter()
     items = fetch_inventory_items()
     orders = fetch_orders()
     movements = fetch_stock_movements(limit=250)
-    carts = fetch_all_active_carts_from_db(items)
+    carts, _ = fetch_all_active_carts_from_db(items)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     active_items = [i for i in items if i["is_active"] and not i["is_trashed"]]

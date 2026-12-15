@@ -106,7 +106,7 @@ ENV PORT=10000 \
 
 EXPOSE 10000
 
-HEALTHCHECK --interval=25s --timeout=5s --start-period=30s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=10s --start-period=35s --retries=3 \
     CMD curl -fsS http://127.0.0.1:${PORT}/api/health || exit 1
 
 CMD ["/app/start_render.sh"]

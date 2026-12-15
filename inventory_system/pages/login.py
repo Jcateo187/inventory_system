@@ -375,7 +375,7 @@ def _dribbble_art_sidebar() -> rx.Component:
             rx.hstack(
                 rx.box(width="7px", height="7px", border_radius="999px", background="#34D399"),
                 rx.text(
-                    "SQLite Ledger Sync Active",
+                    "Live Cloud Database Sync Active",
                     size="1",
                     color="rgba(255, 255, 255, 0.8)",
                 ),
