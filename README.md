@@ -45,7 +45,7 @@ Admin Sign-Up (`/admin-signup`) default PIN: `12345` (configurable via `ADMIN_SI
 
 ReflexStock includes a self-contained single-container Render target (`Dockerfile` final stage `render`) and a Render Blueprint ([render.yaml](render.yaml)) running **Nginx + Reflex Production Backend (`GRANIAN_WORKERS=1`)** on Render's injected `$PORT`.
 
-1. Commit and push this repository to GitHub (`origin`: `https://github.com/gillerconiendo/inventory.git`).
+1. Commit and push this repository to GitHub (`origin`: `https://github.com/Jcateo187/inventory_system.git`).
 2. In your **Render Dashboard** (`https://dashboard.render.com`):
    - Click **New +** → **Blueprint** → select your GitHub repository → Render automatically reads `render.yaml` (`runtime: docker`, `plan: free`, `region: singapore`, `healthCheckPath: /api/health`) and deploys!
    - *(Or click **New +** → **Web Service** → select your GitHub repo → set **Language / Runtime** to **Docker**, **Instance Type** to **Free**, **Health Check Path** to `/api/health`, and click **Deploy Web Service**.)*
