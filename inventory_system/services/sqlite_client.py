@@ -26,6 +26,15 @@ from inventory_system.models import (
     StockMovementRecord,
     UserRecord,
 )
+from inventory_system.services.pg_adapter import (
+    PG_INTEGRITY_ERRORS,
+    PostgresConnWrapper,
+    get_postgres_dsn,
+    is_postgres_enabled,
+    open_postgres_conn,
+    pg_column_exists,
+    pg_table_exists,
+)
 from inventory_system.services.security import (
     hash_password_secure,
     needs_password_rehash,
@@ -251,6 +260,8 @@ SEED_INVENTORY_ITEMS: list[tuple[str, str, str, str, str, str, str, str, float, 
 
 
 def _get_db_path() -> str:
+    if os.getenv("FORCE_SQLITE", "").strip() != "1" and is_postgres_enabled():
+        return get_postgres_dsn()
     override = (os.getenv("INVENTORY_DB_PATH") or os.getenv("REFLEX_DB_PATH") or "").strip()
     if override:
         Path(override).parent.mkdir(parents=True, exist_ok=True)
@@ -258,8 +269,10 @@ def _get_db_path() -> str:
     return str(_DEFAULT_ROOT_DB)
 
 
-def _open_conn(db_path: str | None = None) -> sqlite3.Connection:
+def _open_conn(db_path: str | None = None) -> sqlite3.Connection | PostgresConnWrapper:
     path = db_path or _get_db_path()
+    if path.startswith("postgresql://") or path.startswith("postgres://"):
+        return open_postgres_conn(path)
     conn = sqlite3.connect(path, timeout=15.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
@@ -267,14 +280,20 @@ def _open_conn(db_path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
-def _table_exists(conn: sqlite3.Connection, table_name: str) -> bool:
+def _table_exists(conn: sqlite3.Connection | PostgresConnWrapper, table_name: str) -> bool:
+    if getattr(conn, "is_postgres", False):
+        return pg_table_exists(conn, table_name)  # type: ignore[arg-type]
     row = conn.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table_name,)
     ).fetchone()
     return row is not None
 
 
-def _column_exists(conn: sqlite3.Connection, table_name: str, column_name: str) -> bool:
+def _column_exists(
+    conn: sqlite3.Connection | PostgresConnWrapper, table_name: str, column_name: str
+) -> bool:
+    if getattr(conn, "is_postgres", False):
+        return pg_column_exists(conn, table_name, column_name)  # type: ignore[arg-type]
     rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
     return any(str(r["name"]) == column_name for r in rows)
 
@@ -1159,7 +1178,8 @@ def register_user(
             if not new_row:
                 return None, "Registration failed."
             return _row_to_user_record(new_row), "Account created!"
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, *PG_INTEGRITY_ERRORS):
+            conn.rollback()
             return None, "Username or email already exists."
         finally:
             conn.close()
@@ -1467,9 +1487,11 @@ def create_inventory_item(
                 "SELECT * FROM inventory_items WHERE id = ?", (new_id,)
             ).fetchone()
             return (format_inventory_item(row), "SKU added to warehouse.") if row else (None, "Failed to create item.")
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, *PG_INTEGRITY_ERRORS):
+            conn.rollback()
             return None, "SKU already exists."
         except Exception:
+            conn.rollback()
             return None, "Failed to create item."
         finally:
             conn.close()
@@ -1546,9 +1568,11 @@ def update_inventory_item(
             if row:
                 return format_inventory_item(row), "SKU updated."
             return None, "SKU updated."
-        except sqlite3.IntegrityError:
+        except (sqlite3.IntegrityError, *PG_INTEGRITY_ERRORS):
+            conn.rollback()
             return None, "SKU conflict."
         except Exception:
+            conn.rollback()
             return None, "Failed to update item."
         finally:
             conn.close()

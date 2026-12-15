@@ -49,7 +49,8 @@ ReflexStock includes a self-contained single-container Render target (`Dockerfil
 2. In your **Render Dashboard** (`https://dashboard.render.com`):
    - Click **New +** → **Blueprint** → select your GitHub repository → Render automatically reads `render.yaml` (`runtime: docker`, `plan: free`, `region: singapore`, `healthCheckPath: /api/health`) and deploys!
    - *(Or click **New +** → **Web Service** → select your GitHub repo → set **Language / Runtime** to **Docker**, **Instance Type** to **Free**, **Health Check Path** to `/api/health`, and click **Deploy Web Service**.)*
-3. Once live, open `https://<your-service>.onrender.com` and verify `https://<your-service>.onrender.com/api/health` returns `{"status": "ok", ...}`.
+3. *(Recommended for permanent cloud persistence & visual Table Editor)*: In your Render Web Service → **Environment**, add a secret `DATABASE_URL` pointing to your **Supabase IPv4 Session Pooler** (`postgresql://postgres.<ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres?sslmode=require`). ReflexStock automatically detects `DATABASE_URL`, switches from SQLite to pooled Supabase PostgreSQL, creates all 8 tables, and reports `"engine": "supabase_postgresql"` on `/api/health`.
+4. Once live, open `https://<your-service>.onrender.com` and verify `https://<your-service>.onrender.com/api/health` returns `{"status": "ok", ...}`.
 
 ### Option B: Docker Compose (Frontend Nginx + Reflex Prod Backend + Redis)
 

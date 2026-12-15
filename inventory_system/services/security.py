@@ -294,7 +294,16 @@ def _is_https_scope(scope: dict[str, Any]) -> bool:
 
 
 def _probe_database_health() -> dict[str, Any]:
-    """Run a fast read-only SQLite probe for `/api/health` and Docker HEALTHCHECK."""
+    """Run a fast read-only Supabase PostgreSQL or SQLite probe for `/api/health`."""
+    from inventory_system.services.pg_adapter import (
+        get_postgres_dsn,
+        is_postgres_enabled,
+        probe_postgres_health,
+    )
+
+    if os.getenv("FORCE_SQLITE", "").strip() != "1" and is_postgres_enabled():
+        return probe_postgres_health(get_postgres_dsn())
+
     override = (os.getenv("INVENTORY_DB_PATH") or os.getenv("REFLEX_DB_PATH") or "").strip()
     db_path = Path(override) if override else (Path(__file__).resolve().parents[2] / "reflex.db")
     t0 = time.perf_counter()
@@ -325,6 +334,7 @@ def _probe_database_health() -> dict[str, Any]:
         finally:
             conn.close()
         return {
+            "engine": "sqlite",
             "connected": True,
             "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
             "skus": skus,
@@ -332,7 +342,7 @@ def _probe_database_health() -> dict[str, Any]:
             "movements": movements,
         }
     except Exception as exc:
-        return {"connected": False, "error": str(exc)}
+        return {"engine": "sqlite", "connected": False, "error": str(exc)}
 
 
 class SecurityAndRateLimitMiddleware:
