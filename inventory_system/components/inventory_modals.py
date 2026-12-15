@@ -1,0 +1,1153 @@
+"""Admin Warehouse Modals (Dribbble UI Style): SKU Register/Edit, Stock Adjustment Audit Modal, PO Detail, and Confirmations."""
+
+import reflex as rx
+
+from inventory_system.services.sqlite_client import STOCK_ADJUSTMENT_REASONS
+from inventory_system.state.inventory_state import InventoryState
+
+ITEM_CATEGORIES: list[str] = [
+    "Ergonomics",
+    "Lighting",
+    "Stationery",
+    "Organization",
+    "Breakroom",
+]
+
+UNIT_OF_MEASURES: list[str] = [
+    "Unit",
+    "Set",
+    "Box",
+    "Pack",
+    "Case",
+]
+
+
+LOCAL_IMAGE_FILE_HANDLER_SCRIPT = """
+window.handleAdminLocalFileChange = function(inputEl) {
+    var file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    if (!file.type || file.type.indexOf('image/') !== 0) {
+        window._pickedAdminImage = 'ERR|Please select a valid image file (PNG, JPG, WEBP, GIF).';
+        var btnErr = document.getElementById('admin-apply-local-image-btn');
+        if (btnErr) btnErr.click();
+        return;
+    }
+    var reader = new FileReader();
+    reader.onerror = function() {
+        window._pickedAdminImage = 'ERR|Failed to read local image file.';
+        var btnErr = document.getElementById('admin-apply-local-image-btn');
+        if (btnErr) btnErr.click();
+    };
+    reader.onload = function(ev) {
+        var img = new Image();
+        img.onerror = function() {
+            window._pickedAdminImage = 'ERR|Invalid or corrupted image file.';
+            var btnErr = document.getElementById('admin-apply-local-image-btn');
+            if (btnErr) btnErr.click();
+        };
+        img.onload = function() {
+            var maxDim = 640;
+            var w = img.width;
+            var h = img.height;
+            if (w > maxDim || h > maxDim) {
+                if (w > h) {
+                    h = Math.round((h * maxDim) / w);
+                    w = maxDim;
+                } else {
+                    w = Math.round((w * maxDim) / h);
+                    h = maxDim;
+                }
+            }
+            var canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            var ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            var dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+            window._pickedAdminImage = 'OK|' + file.name + '|' + dataUrl;
+            inputEl.value = '';
+            var btnOk = document.getElementById('admin-apply-local-image-btn');
+            if (btnOk) btnOk.click();
+        };
+        img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+};
+"""
+
+
+def inventory_item_modal() -> rx.Component:
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.form(
+                rx.vstack(
+                    rx.script(LOCAL_IMAGE_FILE_HANDLER_SCRIPT),
+                    rx.hstack(
+                        rx.box(
+                            rx.icon(
+                                rx.cond(InventoryState.is_edit_mode, "pencil", "plus"),
+                                size=17,
+                                color="white",
+                            ),
+                            padding="9px",
+                            border_radius="999px",
+                            background="#EA4C89",
+                        ),
+                        rx.dialog.title(
+                            rx.cond(
+                                InventoryState.is_edit_mode,
+                                "Edit Warehouse SKU",
+                                "Add New Wholesale SKU",
+                            ),
+                            margin="0",
+                            size="5",
+                            color="#0D0C22",
+                            style={"fontFamily": "'Source Serif 4', Georgia, serif"},
+                        ),
+                        spacing="3",
+                        align="center",
+                    ),
+                    rx.divider(border_color="#F3F3F6"),
+                    rx.cond(
+                        InventoryState.form_error != "",
+                        rx.callout(
+                            InventoryState.form_error,
+                            icon="circle-alert",
+                            color_scheme="crimson",
+                            size="1",
+                            width="100%",
+                        ),
+                        rx.fragment(),
+                    ),
+                    rx.grid(
+                        rx.vstack(
+                            rx.text("SKU *", size="2", weight="bold", color="#0D0C22"),
+                            rx.input(
+                                name="form_sku",
+                                placeholder="ERG-1005",
+                                value=InventoryState.form_sku,
+                                on_change=InventoryState.set_form_sku,
+                                width="100%",
+                                style={"fontFamily": "'IBM Plex Mono', monospace", "background": "#F8F7F4"},
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.text("Category *", size="2", weight="bold", color="#0D0C22"),
+                            rx.select(
+                                ITEM_CATEGORIES,
+                                value=InventoryState.form_category,
+                                on_change=InventoryState.set_form_category,
+                                width="100%",
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        columns=rx.breakpoints(initial="1", sm="2"),
+                        spacing="3",
+                        width="100%",
+                    ),
+                    rx.vstack(
+                        rx.text("Product Name *", size="2", weight="bold", color="#0D0C22"),
+                        rx.input(
+                            name="form_name",
+                            placeholder="Wholesale supply item title",
+                            value=InventoryState.form_name,
+                            on_change=InventoryState.set_form_name,
+                            width="100%",
+                            style={"background": "#F8F7F4"},
+                        ),
+                        spacing="1",
+                        width="100%",
+                    ),
+                    rx.grid(
+                        rx.vstack(
+                            rx.text("Supplier *", size="2", weight="bold", color="#0D0C22"),
+                            rx.input(
+                                name="form_supplier_name",
+                                placeholder="e.g. ErgoCraft Industrial",
+                                value=InventoryState.form_supplier_name,
+                                on_change=InventoryState.set_form_supplier_name,
+                                width="100%",
+                                style={"background": "#F8F7F4"},
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.text("Warehouse Bin *", size="2", weight="bold", color="#0D0C22"),
+                            rx.input(
+                                name="form_warehouse_bin",
+                                placeholder="e.g. A1-04",
+                                value=InventoryState.form_warehouse_bin,
+                                on_change=InventoryState.set_form_warehouse_bin,
+                                width="100%",
+                                style={"fontFamily": "'IBM Plex Mono', monospace", "background": "#F8F7F4"},
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.text("UOM *", size="2", weight="bold", color="#0D0C22"),
+                            rx.select(
+                                UNIT_OF_MEASURES,
+                                value=InventoryState.form_unit_of_measure,
+                                on_change=InventoryState.set_form_unit_of_measure,
+                                width="100%",
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        columns=rx.breakpoints(initial="1", sm="3"),
+                        spacing="2",
+                        width="100%",
+                    ),
+                    rx.hstack(
+                        rx.box(
+                            rx.image(
+                                src=InventoryState.form_image_url,
+                                width="64px",
+                                height="64px",
+                                border_radius="12px",
+                                object_fit="cover",
+                            ),
+                            border="1px solid #E7E7E9",
+                            border_radius="12px",
+                            overflow="hidden",
+                            flex_shrink="0",
+                            background="#F8F7F4",
+                        ),
+                        rx.vstack(
+                            rx.hstack(
+                                rx.text("SKU Photo (Local File)", size="2", weight="bold", color="#0D0C22"),
+                                rx.spacer(),
+                                rx.badge(
+                                    InventoryState.form_image_filename,
+                                    color_scheme="crimson",
+                                    variant="soft",
+                                    radius="full",
+                                    size="1",
+                                ),
+                                width="100%",
+                                align="center",
+                                wrap="wrap",
+                                spacing="1",
+                            ),
+                            rx.box(
+                                rx.button(
+                                    rx.icon("folder-open", size=15),
+                                    rx.cond(
+                                        InventoryState.is_uploading_image,
+                                        "Loading Local Image...",
+                                        "Choose Image from Computer",
+                                    ),
+                                    width="100%",
+                                    size="2",
+                                    radius="full",
+                                    variant="soft",
+                                    color_scheme="crimson",
+                                    loading=InventoryState.is_uploading_image,
+                                    cursor="pointer",
+                                    type="button",
+                                ),
+                                rx.el.input(
+                                    id="admin-local-file-input",
+                                    name="admin_local_file_input",
+                                    type="file",
+                                    accept="image/*",
+                                    on_change=rx.call_script(
+                                        "window.handleAdminLocalFileChange(document.getElementById('admin-local-file-input'))"
+                                    ),
+                                    style={
+                                        "position": "absolute",
+                                        "top": "0",
+                                        "left": "0",
+                                        "width": "100%",
+                                        "height": "100%",
+                                        "opacity": "0",
+                                        "cursor": "pointer",
+                                        "zIndex": "10",
+                                    },
+                                ),
+                                rx.button(
+                                    "Apply Image",
+                                    id="admin-apply-local-image-btn",
+                                    type="button",
+                                    on_click=InventoryState.sync_picked_local_image,
+                                    style={"display": "none"},
+                                ),
+                                position="relative",
+                                width="100%",
+                            ),
+                            spacing="2",
+                            width="100%",
+                        ),
+                        spacing="3",
+                        align="center",
+                        width="100%",
+                    ),
+                    rx.vstack(
+                        rx.text("Specification / Notes", size="2", weight="bold", color="#0D0C22"),
+                        rx.text_area(
+                            name="form_description",
+                            placeholder="Commercial specifications, pack dimensions, material...",
+                            value=InventoryState.form_description,
+                            on_change=InventoryState.set_form_description,
+                            width="100%",
+                            rows="2",
+                            style={"background": "#F8F7F4"},
+                        ),
+                        spacing="1",
+                        width="100%",
+                    ),
+                    rx.grid(
+                        rx.vstack(
+                            rx.text("Wholesale (₱) *", size="2", weight="bold", color="#0D0C22"),
+                            rx.input(
+                                name="form_price",
+                                value=InventoryState.form_price,
+                                on_change=InventoryState.set_form_price,
+                                width="100%",
+                                style={"fontFamily": "'IBM Plex Mono', monospace", "background": "#F8F7F4"},
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.text("Stock *", size="2", weight="bold", color="#0D0C22"),
+                            rx.input(
+                                name="form_stock",
+                                value=InventoryState.form_stock,
+                                on_change=InventoryState.set_form_stock,
+                                width="100%",
+                                style={"fontFamily": "'IBM Plex Mono', monospace", "background": "#F8F7F4"},
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.text("Reorder <=", size="2", weight="bold", color="#0D0C22"),
+                            rx.input(
+                                name="form_low_threshold",
+                                value=InventoryState.form_low_threshold,
+                                on_change=InventoryState.set_form_low_threshold,
+                                width="100%",
+                                style={"fontFamily": "'IBM Plex Mono', monospace", "background": "#F8F7F4"},
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.text("Overstock >=", size="2", weight="bold", color="#0D0C22"),
+                            rx.input(
+                                name="form_over_threshold",
+                                value=InventoryState.form_over_threshold,
+                                on_change=InventoryState.set_form_over_threshold,
+                                width="100%",
+                                style={"fontFamily": "'IBM Plex Mono', monospace", "background": "#F8F7F4"},
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        columns=rx.breakpoints(initial="2", sm="4"),
+                        spacing="2",
+                        width="100%",
+                    ),
+                    rx.hstack(
+                        rx.switch(
+                            checked=InventoryState.form_is_active,
+                            on_change=InventoryState.set_form_is_active,
+                            color_scheme="crimson",
+                        ),
+                        rx.text(
+                            rx.cond(InventoryState.form_is_active, "Published in Wholesale Showcase", "Archived"),
+                            size="2",
+                            weight="medium",
+                            color="#3D3D4E",
+                        ),
+                        spacing="2",
+                        align="center",
+                        width="100%",
+                    ),
+                    rx.hstack(
+                        rx.dialog.close(
+                            rx.button(
+                                "Cancel",
+                                type="button",
+                                radius="full",
+                                variant="outline",
+                                color_scheme="gray",
+                                cursor="pointer",
+                            ),
+                        ),
+                        rx.button(
+                            rx.icon("check", size=15),
+                            rx.cond(InventoryState.is_edit_mode, "Save Changes", "Publish SKU"),
+                            type="submit",
+                            radius="full",
+                            style={
+                                "background": "#0D0C22",
+                                "color": "#FFFFFF",
+                                "fontWeight": "bold",
+                                "paddingLeft": "20px",
+                                "paddingRight": "20px",
+                                "cursor": "pointer",
+                            },
+                            loading=InventoryState.is_saving_item,
+                        ),
+                        justify="end",
+                        spacing="3",
+                        width="100%",
+                        padding_top="6px",
+                    ),
+                    spacing="3",
+                    width="100%",
+                ),
+                on_submit=InventoryState.save_inventory_item,
+                width="100%",
+            ),
+            max_width="540px",
+            width="94vw",
+            max_height="90dvh",
+            overflow_y="auto",
+            style={
+                "background": "#FFFFFF",
+                "border": "1px solid #E7E7E9",
+                "borderRadius": "20px",
+            },
+        ),
+        open=InventoryState.show_item_modal,
+        on_open_change=InventoryState.set_show_item_modal,
+    )
+
+
+def stock_adjustment_modal() -> rx.Component:
+    """Manual Warehouse Stock Movement & Audit Adjustment Dialog."""
+    is_in = InventoryState.adjust_direction == "IN"
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.form(
+                rx.vstack(
+                    rx.hstack(
+                        rx.box(
+                            rx.icon("sliders-horizontal", size=17, color="white"),
+                            padding="9px",
+                            border_radius="999px",
+                            background="#EA4C89",
+                        ),
+                        rx.vstack(
+                            rx.dialog.title(
+                                "Log Stock Adjustment",
+                                margin="0",
+                                size="5",
+                                color="#0D0C22",
+                                style={"fontFamily": "'Source Serif 4', Georgia, serif"},
+                            ),
+                            rx.text(
+                                "Updates on-hand warehouse stock and appends an immutable audit row",
+                                size="1",
+                                color="#6E6D7A",
+                            ),
+                            spacing="0",
+                            align="start",
+                        ),
+                        spacing="3",
+                        align="center",
+                        width="100%",
+                    ),
+                    rx.divider(border_color="#F3F3F6"),
+                    rx.cond(
+                        InventoryState.adjust_error != "",
+                        rx.callout(
+                            InventoryState.adjust_error,
+                            icon="triangle-alert",
+                            color_scheme="crimson",
+                            size="1",
+                            width="100%",
+                        ),
+                        rx.fragment(),
+                    ),
+                    rx.box(
+                        rx.vstack(
+                            rx.hstack(
+                                rx.text("TARGET SKU", font_size="10px", weight="bold", color="#6E6D7A"),
+                                rx.spacer(),
+                                rx.text(
+                                    f"BIN {InventoryState.adjust_item_bin} • ON HAND: {InventoryState.adjust_item_current_stock}",
+                                    font_size="11px",
+                                    weight="bold",
+                                    color="#EA4C89",
+                                    style={"fontFamily": "'IBM Plex Mono', monospace"},
+                                ),
+                                width="100%",
+                                align="center",
+                            ),
+                            rx.select(
+                                InventoryState.active_sku_options,
+                                value=InventoryState.adjust_item_sku,
+                                on_change=InventoryState.select_adjust_sku,
+                                width="100%",
+                            ),
+                            rx.text(
+                                InventoryState.adjust_item_name,
+                                size="2",
+                                weight="bold",
+                                color="#0D0C22",
+                            ),
+                            spacing="1",
+                            align="start",
+                            width="100%",
+                        ),
+                        padding="12px 14px",
+                        border_radius="14px",
+                        background="#F8F7F4",
+                        width="100%",
+                    ),
+                    rx.grid(
+                        rx.button(
+                            rx.icon("arrow-down-left", size=15),
+                            "Stock IN (+)",
+                            type="button",
+                            size="2",
+                            radius="full",
+                            on_click=InventoryState.set_adjust_direction("IN"),
+                            style=rx.cond(
+                                is_in,
+                                {
+                                    "background": "#0D0C22",
+                                    "color": "#FFFFFF",
+                                    "fontWeight": "bold",
+                                    "cursor": "pointer",
+                                },
+                                {
+                                    "background": "#F3F3F6",
+                                    "color": "#3D3D4E",
+                                    "cursor": "pointer",
+                                },
+                            ),
+                        ),
+                        rx.button(
+                            rx.icon("arrow-up-right", size=15),
+                            "Stock OUT (-)",
+                            type="button",
+                            size="2",
+                            radius="full",
+                            on_click=InventoryState.set_adjust_direction("OUT"),
+                            style=rx.cond(
+                                ~is_in,
+                                {
+                                    "background": "#EA4C89",
+                                    "color": "#FFFFFF",
+                                    "fontWeight": "bold",
+                                    "cursor": "pointer",
+                                },
+                                {
+                                    "background": "#F3F3F6",
+                                    "color": "#3D3D4E",
+                                    "cursor": "pointer",
+                                },
+                            ),
+                        ),
+                        columns="2",
+                        spacing="2",
+                        width="100%",
+                    ),
+                    rx.grid(
+                        rx.vstack(
+                            rx.text("Quantity *", size="2", weight="bold", color="#0D0C22"),
+                            rx.input(
+                                name="adjust_quantity",
+                                placeholder="e.g. 15",
+                                value=InventoryState.adjust_quantity,
+                                on_change=InventoryState.set_adjust_quantity,
+                                width="100%",
+                                style={"fontFamily": "'IBM Plex Mono', monospace", "background": "#F8F7F4"},
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        rx.vstack(
+                            rx.text("Reason Code *", size="2", weight="bold", color="#0D0C22"),
+                            rx.select(
+                                STOCK_ADJUSTMENT_REASONS,
+                                value=InventoryState.adjust_reason,
+                                on_change=InventoryState.set_adjust_reason,
+                                width="100%",
+                            ),
+                            spacing="1",
+                            width="100%",
+                        ),
+                        columns=rx.breakpoints(initial="1", sm="2"),
+                        spacing="3",
+                        width="100%",
+                    ),
+                    rx.vstack(
+                        rx.text("Reference # (Optional)", size="2", weight="bold", color="#0D0C22"),
+                        rx.input(
+                            name="adjust_reference",
+                            placeholder="e.g. GRN-2026-04 (auto-generated if blank)",
+                            value=InventoryState.adjust_reference,
+                            on_change=InventoryState.set_adjust_reference,
+                            width="100%",
+                            style={"fontFamily": "'IBM Plex Mono', monospace", "background": "#F8F7F4"},
+                        ),
+                        spacing="1",
+                        width="100%",
+                    ),
+                    rx.vstack(
+                        rx.text("Audit Notes", size="2", weight="bold", color="#0D0C22"),
+                        rx.text_area(
+                            name="adjust_notes",
+                            placeholder="Delivery receipt, damage inspection notes, or recount remarks...",
+                            value=InventoryState.adjust_notes,
+                            on_change=InventoryState.set_adjust_notes,
+                            rows="2",
+                            width="100%",
+                            style={"background": "#F8F7F4"},
+                        ),
+                        spacing="1",
+                        width="100%",
+                    ),
+                    rx.hstack(
+                        rx.dialog.close(
+                            rx.button(
+                                "Cancel",
+                                type="button",
+                                radius="full",
+                                variant="outline",
+                                color_scheme="gray",
+                                cursor="pointer",
+                            ),
+                        ),
+                        rx.button(
+                            rx.icon("check", size=15),
+                            "Commit Adjustment",
+                            type="submit",
+                            radius="full",
+                            loading=InventoryState.is_adjusting_stock,
+                            style={
+                                "background": "#0D0C22",
+                                "color": "#FFFFFF",
+                                "fontWeight": "bold",
+                                "paddingLeft": "20px",
+                                "paddingRight": "20px",
+                                "cursor": "pointer",
+                            },
+                        ),
+                        justify="end",
+                        spacing="2",
+                        width="100%",
+                        padding_top="4px",
+                    ),
+                    spacing="3",
+                    width="100%",
+                ),
+                on_submit=InventoryState.submit_stock_adjustment,
+                width="100%",
+            ),
+            max_width="460px",
+            width="94vw",
+            style={"background": "#FFFFFF", "border": "1px solid #E7E7E9", "borderRadius": "20px"},
+        ),
+        open=InventoryState.show_adjust_modal,
+        on_open_change=InventoryState.set_show_adjust_modal,
+    )
+
+
+def delete_confirmation_modal() -> rx.Component:
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.vstack(
+                rx.dialog.title(
+                    "Delete SKU Permanently?",
+                    margin="0",
+                    size="5",
+                    color="#0D0C22",
+                    style={"fontFamily": "'Source Serif 4', Georgia, serif"},
+                ),
+                rx.hstack(
+                    rx.badge(InventoryState.deleting_item_sku, color_scheme="crimson", radius="full"),
+                    rx.text(InventoryState.deleting_item_name, weight="bold", size="2", color="#0D0C22"),
+                    spacing="2",
+                    align="center",
+                    wrap="wrap",
+                ),
+                rx.text(
+                    rx.cond(
+                        InventoryState.deleting_item_is_active,
+                        "Archive to hide from buyers while preserving history, or delete permanently.",
+                        "Historical PO and ledger references are kept, but this SKU record cannot be restored.",
+                    ),
+                    size="2",
+                    color="#6E6D7A",
+                ),
+                rx.flex(
+                    rx.dialog.close(
+                        rx.button(
+                            "Cancel",
+                            radius="full",
+                            variant="outline",
+                            color_scheme="gray",
+                            cursor="pointer",
+                        ),
+                    ),
+                    rx.cond(
+                        InventoryState.deleting_item_is_active,
+                        rx.button(
+                            rx.icon("archive", size=14),
+                            "Archive Instead",
+                            radius="full",
+                            variant="soft",
+                            color_scheme="amber",
+                            on_click=InventoryState.archive_from_delete_modal,
+                            cursor="pointer",
+                        ),
+                        rx.fragment(),
+                    ),
+                    rx.button(
+                        rx.icon("trash-2", size=14),
+                        "Delete Permanently",
+                        radius="full",
+                        style={"background": "#EA4C89", "color": "white", "fontWeight": "bold", "cursor": "pointer"},
+                        loading=InventoryState.is_deleting_item,
+                        on_click=InventoryState.execute_delete_item,
+                    ),
+                    justify="end",
+                    gap="2",
+                    wrap="wrap",
+                    width="100%",
+                    padding_top="8px",
+                ),
+                spacing="3",
+                width="100%",
+            ),
+            max_width="440px",
+            width="92vw",
+            style={"background": "#FFFFFF", "border": "1px solid #E7E7E9", "borderRadius": "20px"},
+        ),
+        open=InventoryState.show_delete_modal,
+        on_open_change=InventoryState.set_show_delete_modal,
+    )
+
+
+def delete_order_confirmation_modal() -> rx.Component:
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.vstack(
+                rx.dialog.title(
+                    "Delete Purchase Order?",
+                    margin="0",
+                    size="5",
+                    color="#0D0C22",
+                    style={"fontFamily": "'Source Serif 4', Georgia, serif"},
+                ),
+                rx.hstack(
+                    rx.badge(InventoryState.deleting_order_number, color_scheme="crimson", radius="full"),
+                    spacing="2",
+                    align="center",
+                ),
+                rx.text(
+                    "Deleting a Pending or Processing Purchase Order automatically restores reserved warehouse stock and logs an audit entry.",
+                    size="2",
+                    color="#6E6D7A",
+                ),
+                rx.hstack(
+                    rx.dialog.close(
+                        rx.button(
+                            "Cancel",
+                            radius="full",
+                            variant="outline",
+                            color_scheme="gray",
+                            cursor="pointer",
+                        ),
+                    ),
+                    rx.button(
+                        rx.icon("trash-2", size=14),
+                        "Delete PO",
+                        radius="full",
+                        style={"background": "#EA4C89", "color": "white", "fontWeight": "bold", "cursor": "pointer"},
+                        on_click=InventoryState.execute_delete_order,
+                    ),
+                    justify="end",
+                    spacing="2",
+                    width="100%",
+                    padding_top="6px",
+                ),
+                spacing="3",
+                width="100%",
+            ),
+            max_width="400px",
+            width="92vw",
+            style={"background": "#FFFFFF", "border": "1px solid #E7E7E9", "borderRadius": "20px"},
+        ),
+        open=InventoryState.show_delete_order_modal,
+        on_open_change=InventoryState.set_show_delete_order_modal,
+    )
+
+
+def admin_order_detail_modal() -> rx.Component:
+    o = InventoryState.selected_order
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.vstack(
+                rx.hstack(
+                    rx.box(
+                        rx.icon("file-text", size=18, color="white"),
+                        padding="9px",
+                        border_radius="999px",
+                        background="#0D0C22",
+                    ),
+                    rx.vstack(
+                        rx.hstack(
+                            rx.dialog.title(
+                                o["order_number"],
+                                margin="0",
+                                size="4",
+                                color="#0D0C22",
+                                style={"fontFamily": "'IBM Plex Mono', monospace"},
+                            ),
+                            rx.icon_button(
+                                rx.icon("copy", size=13),
+                                size="1",
+                                variant="ghost",
+                                color_scheme="gray",
+                                title="Copy PO #",
+                                on_click=[
+                                    rx.set_clipboard(o["order_number"]),
+                                    rx.toast.success("PO number copied"),
+                                ],
+                                cursor="pointer",
+                            ),
+                            rx.cond(
+                                o["is_new_order"],
+                                rx.badge("NEW", color_scheme="crimson", variant="solid", size="1", radius="full"),
+                                rx.fragment(),
+                            ),
+                            spacing="1",
+                            align="center",
+                        ),
+                        rx.hstack(
+                            rx.icon("clock", size=11, color="#6E6D7A"),
+                            rx.text(o["created_at_fmt"], size="1", color="#6E6D7A"),
+                            rx.cond(
+                                o["created_at_ago"] != "",
+                                rx.text(
+                                    f"• {o['created_at_ago']}",
+                                    size="1",
+                                    color="#EA4C89",
+                                    weight="medium",
+                                ),
+                                rx.fragment(),
+                            ),
+                            spacing="1",
+                            align="center",
+                            wrap="wrap",
+                        ),
+                        spacing="0",
+                        align="start",
+                    ),
+                    rx.spacer(),
+                    rx.badge(o["status"], color_scheme="crimson", variant="soft", radius="full", size="2"),
+                    width="100%",
+                    align="center",
+                    spacing="3",
+                ),
+                rx.divider(border_color="#F3F3F6"),
+                rx.vstack(
+                    rx.text("BUYER & SHIPPING DESTINATION", font_size="10px", weight="bold", color="#6E6D7A"),
+                    rx.text(o["customer_name"], size="2", weight="bold", color="#0D0C22"),
+                    rx.text(o["customer_email"], size="1", color="#6E6D7A"),
+                    rx.hstack(
+                        rx.icon("building-2", size=13, color="#EA4C89"),
+                        rx.text(o["delivery_location"], size="2", color="#3D3D4E"),
+                        spacing="1",
+                        align="center",
+                    ),
+                    spacing="1",
+                    align="start",
+                    width="100%",
+                ),
+                rx.divider(border_color="#F3F3F6"),
+                rx.vstack(
+                    rx.text("PURCHASE ORDER LINE ITEMS", font_size="10px", weight="bold", color="#6E6D7A"),
+                    rx.text(o["items_summary"], size="2", color="#0D0C22"),
+                    rx.cond(
+                        o["notes"] != "",
+                        rx.text(f"PO Ref / Notes: {o['notes']}", size="1", color="#6E6D7A"),
+                        rx.fragment(),
+                    ),
+                    spacing="1",
+                    align="start",
+                    width="100%",
+                ),
+                rx.divider(border_color="#F3F3F6"),
+                rx.hstack(
+                    rx.vstack(
+                        rx.text("SETTLEMENT TERMS", font_size="10px", color="#6E6D7A"),
+                        rx.badge(o["payment_method"], color_scheme="iris", variant="soft", radius="full", size="2"),
+                        spacing="1",
+                        align="start",
+                    ),
+                    rx.spacer(),
+                    rx.vstack(
+                        rx.text(f"Invoice Total ({o['total_items']} units)", size="1", color="#6E6D7A"),
+                        rx.text(
+                            o["total_amount_fmt"],
+                            size="5",
+                            weight="bold",
+                            color="#0D0C22",
+                            style={"fontFamily": "'IBM Plex Mono', monospace"},
+                        ),
+                        spacing="0",
+                        align="end",
+                    ),
+                    width="100%",
+                    align="center",
+                ),
+                rx.hstack(
+                    rx.match(
+                        o["status"],
+                        (
+                            "Pending",
+                            rx.button(
+                                rx.icon("play", size=14),
+                                "Approve & Process",
+                                radius="full",
+                                variant="soft",
+                                color_scheme="iris",
+                                on_click=InventoryState.change_order_status(o["id"], "Processing"),
+                                cursor="pointer",
+                            ),
+                        ),
+                        (
+                            "Processing",
+                            rx.button(
+                                rx.icon("check-check", size=14),
+                                "Mark Fulfilled",
+                                radius="full",
+                                variant="soft",
+                                color_scheme="jade",
+                                on_click=InventoryState.change_order_status(o["id"], "Completed"),
+                                cursor="pointer",
+                            ),
+                        ),
+                        rx.fragment(),
+                    ),
+                    rx.spacer(),
+                    rx.dialog.close(
+                        rx.button(
+                            "Close",
+                            radius="full",
+                            variant="outline",
+                            color_scheme="gray",
+                            cursor="pointer",
+                        ),
+                    ),
+                    align="center",
+                    width="100%",
+                    padding_top="4px",
+                ),
+                spacing="3",
+                width="100%",
+            ),
+            max_width="480px",
+            width="94vw",
+            style={"background": "#FFFFFF", "border": "1px solid #E7E7E9", "borderRadius": "20px"},
+        ),
+        open=InventoryState.show_order_detail_modal,
+        on_open_change=InventoryState.set_show_order_detail_modal,
+    )
+
+
+def admin_pin_settings_modal() -> rx.Component:
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.form(
+                rx.vstack(
+                    rx.hstack(
+                        rx.box(
+                            rx.icon("key-round", size=18, color="white"),
+                            padding="9px",
+                            border_radius="999px",
+                            background="#0D0C22",
+                        ),
+                        rx.vstack(
+                            rx.dialog.title(
+                                "Admin Sign-Up PIN",
+                                margin="0",
+                                size="5",
+                                color="#0D0C22",
+                                style={"fontFamily": "'Source Serif 4', Georgia, serif"},
+                            ),
+                            rx.text(
+                                "Required when registering new Warehouse Ops Administrators",
+                                size="1",
+                                color="#6E6D7A",
+                            ),
+                            spacing="0",
+                            align="start",
+                        ),
+                        spacing="3",
+                        align="center",
+                        width="100%",
+                    ),
+                    rx.divider(border_color="#F3F3F6"),
+                    rx.cond(
+                        InventoryState.pin_modal_error != "",
+                        rx.callout(
+                            InventoryState.pin_modal_error,
+                            icon="triangle-alert",
+                            color_scheme="crimson",
+                            size="1",
+                            width="100%",
+                        ),
+                        rx.fragment(),
+                    ),
+                    rx.vstack(
+                        rx.text("Current PIN *", size="2", weight="bold", color="#0D0C22"),
+                        rx.input(
+                            name="pin_current_input",
+                            type="password",
+                            placeholder="Enter current PIN",
+                            value=InventoryState.pin_current_input,
+                            on_change=InventoryState.set_pin_current_input,
+                            width="100%",
+                            style={"background": "#F8F7F4"},
+                        ),
+                        spacing="1",
+                        width="100%",
+                    ),
+                    rx.vstack(
+                        rx.text("New PIN (4–16 chars) *", size="2", weight="bold", color="#0D0C22"),
+                        rx.input(
+                            name="pin_new_input",
+                            type="password",
+                            placeholder="Enter new PIN",
+                            value=InventoryState.pin_new_input,
+                            on_change=InventoryState.set_pin_new_input,
+                            width="100%",
+                            style={"background": "#F8F7F4"},
+                        ),
+                        spacing="1",
+                        width="100%",
+                    ),
+                    rx.vstack(
+                        rx.text("Confirm New PIN *", size="2", weight="bold", color="#0D0C22"),
+                        rx.input(
+                            name="pin_confirm_input",
+                            type="password",
+                            placeholder="Re-enter new PIN",
+                            value=InventoryState.pin_confirm_input,
+                            on_change=InventoryState.set_pin_confirm_input,
+                            width="100%",
+                            style={"background": "#F8F7F4"},
+                        ),
+                        spacing="1",
+                        width="100%",
+                    ),
+                    rx.hstack(
+                        rx.dialog.close(
+                            rx.button(
+                                "Cancel",
+                                type="button",
+                                radius="full",
+                                variant="outline",
+                                color_scheme="gray",
+                                cursor="pointer",
+                            ),
+                        ),
+                        rx.button(
+                            rx.icon("check", size=15),
+                            "Save PIN",
+                            type="submit",
+                            radius="full",
+                            loading=InventoryState.is_saving_pin,
+                            style={
+                                "background": "#0D0C22",
+                                "color": "#FFFFFF",
+                                "fontWeight": "bold",
+                                "paddingLeft": "20px",
+                                "paddingRight": "20px",
+                                "cursor": "pointer",
+                            },
+                        ),
+                        justify="end",
+                        spacing="2",
+                        width="100%",
+                        padding_top="6px",
+                    ),
+                    spacing="3",
+                    width="100%",
+                ),
+                on_submit=InventoryState.save_new_admin_pin,
+                width="100%",
+            ),
+            max_width="400px",
+            width="92vw",
+            style={"background": "#FFFFFF", "border": "1px solid #E7E7E9", "borderRadius": "20px"},
+        ),
+        open=InventoryState.show_admin_pin_modal,
+        on_open_change=InventoryState.set_show_admin_pin_modal,
+    )
+
+
+def empty_trash_confirmation_modal() -> rx.Component:
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.vstack(
+                rx.hstack(
+                    rx.box(
+                        rx.icon("trash-2", size=18, color="white"),
+                        padding="9px",
+                        border_radius="999px",
+                        background="#EA4C89",
+                    ),
+                    rx.dialog.title(
+                        "Empty Trash?",
+                        margin="0",
+                        size="5",
+                        color="#0D0C22",
+                        style={"fontFamily": "'Source Serif 4', Georgia, serif"},
+                    ),
+                    spacing="3",
+                    align="center",
+                ),
+                rx.text(
+                    f"Permanently delete {InventoryState.trashed_items_count} SKU(s) and {InventoryState.trashed_orders_count} Purchase Order(s)? This cannot be undone.",
+                    size="2",
+                    color="#6E6D7A",
+                ),
+                rx.hstack(
+                    rx.dialog.close(
+                        rx.button(
+                            "Cancel",
+                            radius="full",
+                            variant="outline",
+                            color_scheme="gray",
+                            cursor="pointer",
+                        ),
+                    ),
+                    rx.button(
+                        rx.icon("trash-2", size=14),
+                        "Empty Trash",
+                        radius="full",
+                        style={"background": "#EA4C89", "color": "white", "fontWeight": "bold", "cursor": "pointer"},
+                        loading=InventoryState.is_emptying_trash,
+                        on_click=InventoryState.execute_empty_trash,
+                    ),
+                    justify="end",
+                    spacing="2",
+                    width="100%",
+                    padding_top="6px",
+                ),
+                spacing="3",
+                width="100%",
+            ),
+            max_width="400px",
+            width="92vw",
+            style={"background": "#FFFFFF", "border": "1px solid #E7E7E9", "borderRadius": "20px"},
+        ),
+        open=InventoryState.show_empty_trash_modal,
+        on_open_change=InventoryState.set_show_empty_trash_modal,
+    )

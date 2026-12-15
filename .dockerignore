@@ -1,0 +1,16 @@
+venv/
+.venv/
+.git/
+.gitignore
+.web/
+.states/
+reflex.lock/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+reflex.db
+reflex.db-shm
+reflex.db-wal
+*.pdf
+.env

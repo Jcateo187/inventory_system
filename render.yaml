@@ -1,0 +1,23 @@
+# Render Blueprint — One-Click Docker Deployment for ReflexStock (Free Tier)
+# Connect this GitHub repo in Render -> New + -> Blueprint (or New + -> Web Service -> Docker)
+
+services:
+  - type: web
+    name: reflexstock
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: REFLEX_ENV
+        value: prod
+      - key: GRANIAN_WORKERS
+        value: "1"
+      - key: INVENTORY_DB_PATH
+        value: /app/data/reflex.db
+      - key: ADMIN_SIGNUP_PIN
+        value: "12345"
+      - key: LOG_LEVEL
+        value: INFO
