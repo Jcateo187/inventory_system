@@ -1,16 +1,15 @@
-"""Reflex Substate for Real-Time Analytics Charts, Background Telemetry Streaming & Async FX Sync.
+"""Reflex Substate for Real-Time Analytics Charts & Non-Blocking Async FX Valuation.
 
 Demonstrates Reflex performance & state optimization best practices:
 - Modular substate inheritance (`class AnalyticsState(InventoryState)`)
 - Backend-only vars (`_...`) excluded from WebSocket state serialization
 - Cached computed vars (`@rx.var(cache=True)`) for reactive `rx.recharts` datasets
-- Non-blocking `@rx.event(background=True)` streaming & `httpx.AsyncClient` handlers
-  with strict `async with self:` state locking and loading/error guards
+- Non-blocking `@rx.event(background=True)` `httpx.AsyncClient` handler with
+  strict `async with self:` state locking and loading/error guards
 """
 
 from __future__ import annotations
 
-import asyncio
 import datetime
 import logging
 import time
@@ -19,12 +18,6 @@ from typing import Any
 import httpx
 import reflex as rx
 
-from inventory_system.services.sqlite_client import (
-    fetch_all_active_carts_from_db,
-    fetch_inventory_items,
-    fetch_orders,
-    fetch_stock_movements,
-)
 from inventory_system.state.inventory_state import InventoryState
 
 logger = logging.getLogger("reflexstock.analytics")
@@ -47,64 +40,16 @@ FALLBACK_PALETTE: list[str] = [
 ]
 
 FX_API_URL = "https://open.er-api.com/v6/latest/PHP"
-MAX_TELEMETRY_POINTS = 16
-MAX_STREAM_TICKS = 120
-
-
-def _collect_live_warehouse_snapshot() -> dict[str, Any]:
-    """Read live database warehouse metrics off the main event loop and measure DB query latency."""
-    t0 = time.perf_counter()
-    items = fetch_inventory_items()
-    orders = fetch_orders()
-    movements = fetch_stock_movements(limit=250)
-    carts, _ = fetch_all_active_carts_from_db(items)
-    latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
-
-    active_items = [i for i in items if i["is_active"] and not i["is_trashed"]]
-    active_orders = [o for o in orders if not o["is_trashed"]]
-
-    total_stock = sum(i["stock"] for i in active_items)
-    inv_value = round(sum(i["price"] * i["stock"] for i in active_items), 2)
-    low_stock = sum(1 for i in active_items if i["stock_tag"] in ("Low Stock", "Out of Stock"))
-    pending_pos = sum(1 for o in active_orders if o["status"] in ("Pending", "Processing"))
-    now_label = datetime.datetime.now().strftime("%H:%M:%S")
-
-    return {
-        "items": items,
-        "orders": orders,
-        "movements": movements,
-        "carts": carts,
-        "point": {
-            "time": now_label,
-            "stock_units": total_stock,
-            "inv_value_k": round(inv_value / 1000.0, 2),
-            "low_stock": low_stock,
-            "pending_pos": pending_pos,
-            "active_drafts": len(carts),
-            "latency_ms": latency_ms,
-        },
-        "latency_ms": latency_ms,
-        "now_label": now_label,
-    }
 
 
 class AnalyticsState(InventoryState):
-    """Admin Analytics & Live Streaming Substate inheriting live data from InventoryState."""
+    """Admin Analytics & Live Multi-Currency Valuation Substate inheriting live data from InventoryState."""
 
     # Backend-only vars (underscore prefix => NEVER serialized over WebSocket)
-    _stream_running: bool = False
-    _stream_tick_count: int = 0
     _last_fx_fetch_ts: float = 0.0
     _fx_rates_raw: dict[str, float] = {}
 
-    # Lean frontend UI state vars for live streaming & async FX sync
-    is_streaming: bool = False
-    stream_error: str = ""
-    stream_last_tick_fmt: str = "Standby"
-    stream_latency_ms: float = 0.0
-    stream_ticks_completed: int = 0
-    telemetry_points: list[dict[str, Any]] = []
-
+    # Lean frontend UI state vars for async FX sync
     is_fetching_fx: bool = False
     fx_error: str = ""
     fx_source_label: str = "Reference PHP Base"
@@ -134,7 +79,7 @@ class AnalyticsState(InventoryState):
 
     @rx.var(cache=True)
     def stock_vs_reorder_chart_data(self) -> list[dict[str, Any]]:
-        """Reactive BarChart dataset: On-hand stock vs. Reorder point per SKU."""
+        """Reactive BarChart dataset: On-hand stock vs. Reorder point per active SKU."""
         ranked = sorted(
             self.active_items,
             key=lambda x: (x["stock"] - x["low_stock_threshold"], x["sku"]),
@@ -223,111 +168,11 @@ class AnalyticsState(InventoryState):
             for sku, counts in ranked
         ]
 
-    @rx.var(cache=True)
-    def has_telemetry_points(self) -> bool:
-        return len(self.telemetry_points) > 0
-
-    def seed_initial_telemetry(self) -> None:
-        """Populate or refresh an immediate baseline snapshot once live inventory is loaded."""
-        if (
-            self.telemetry_points
-            and not (
-                len(self.telemetry_points) == 1
-                and self.telemetry_points[0].get("stock_units", 0) == 0
-                and self.total_units_in_stock > 0
-            )
-        ):
-            return
-        now_label = datetime.datetime.now().strftime("%H:%M:%S")
-        self.telemetry_points = [
-            {
-                "time": now_label,
-                "stock_units": self.total_units_in_stock,
-                "inv_value_k": round(self.total_inventory_value_num / 1000.0, 2),
-                "low_stock": self.low_stock_count,
-                "pending_pos": self.pending_orders_count + self.processing_orders_count,
-                "active_drafts": self.active_carts_count,
-                "latency_ms": self.stream_latency_ms or 1.0,
-            }
-        ]
-        self.stream_last_tick_fmt = now_label
-
     def open_analytics_tab(self):
-        """Switch to Analytics tab, refresh baseline telemetry, and auto-sync live FX once."""
+        """Switch to Analytics tab and auto-sync live FX once in the background."""
         self.set_admin_active_tab("analytics")
-        self.seed_initial_telemetry()
         if self._last_fx_fetch_ts == 0.0 and not self.is_fetching_fx:
             return AnalyticsState.fetch_live_fx_rates
-
-    def stop_live_telemetry_stream(self) -> None:
-        """Signal any active background telemetry loop to stop gracefully."""
-        self._stream_running = False
-        self.is_streaming = False
-
-    @rx.event(background=True)
-    async def toggle_live_telemetry_stream(self):
-        """Non-blocking background task streaming live Supabase telemetry every 2.5s with state locking."""
-        async with self:
-            if self._stream_running:
-                self._stream_running = False
-                self.is_streaming = False
-                return
-            self._stream_running = True
-            self._stream_tick_count = 0
-            self.is_streaming = True
-            self.stream_error = ""
-            # Seed immediate baseline point so chart renders instantly before first remote round-trip
-            if not self.telemetry_points:
-                now_lbl = datetime.datetime.now().strftime("%H:%M:%S")
-                self.telemetry_points = [
-                    {
-                        "time": now_lbl,
-                        "stock_units": self.total_units_in_stock,
-                        "inv_value_k": round(self.total_inventory_value_num / 1000.0, 2),
-                        "low_stock": self.low_stock_count,
-                        "pending_pos": self.pending_orders_count + self.processing_orders_count,
-                        "active_drafts": self.active_carts_count,
-                        "latency_ms": self.stream_latency_ms or 1.0,
-                    }
-                ]
-                self.stream_last_tick_fmt = now_lbl
-
-        try:
-            for _ in range(MAX_STREAM_TICKS):
-                async with self:
-                    if not self._stream_running:
-                        break
-
-                snapshot = await asyncio.to_thread(_collect_live_warehouse_snapshot)
-
-                async with self:
-                    if not self._stream_running:
-                        break
-                    self.items = snapshot["items"]
-                    self.all_orders = snapshot["orders"]
-                    self.stock_movements = snapshot["movements"]
-                    self.active_carts = snapshot["carts"]
-                    self.has_loaded_data = True
-                    self.stream_latency_ms = snapshot["latency_ms"]
-                    self.stream_last_tick_fmt = snapshot["now_label"]
-                    self._stream_tick_count += 1
-                    self.stream_ticks_completed = self._stream_tick_count
-
-                    updated_points = list(self.telemetry_points)
-                    updated_points.append(snapshot["point"])
-                    if len(updated_points) > MAX_TELEMETRY_POINTS:
-                        updated_points = updated_points[-MAX_TELEMETRY_POINTS:]
-                    self.telemetry_points = updated_points
-
-                await asyncio.sleep(2.5)
-        except Exception as exc:
-            logger.warning("Background telemetry stream encountered an error: %s", exc)
-            async with self:
-                self.stream_error = f"Live telemetry stream paused: {exc}"
-        finally:
-            async with self:
-                self._stream_running = False
-                self.is_streaming = False
 
     @rx.event(background=True)
     async def fetch_live_fx_rates(self):

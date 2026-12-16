@@ -644,7 +644,7 @@ def mobile_nav_drawer(context: str = "shop") -> rx.Component:
                             ),
                             _drawer_nav_button(
                                 "bar-chart-3",
-                                "Analytics & Live Stream",
+                                "Analytics & Charts",
                                 InventoryState.admin_active_tab == "analytics",
                                 [AnalyticsState.open_analytics_tab, InventoryState.close_mobile_nav],
                                 None,

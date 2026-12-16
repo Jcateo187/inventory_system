@@ -6,7 +6,6 @@ from inventory_system.pages.admin_dashboard import admin_dashboard_page
 from inventory_system.pages.login import admin_signup_page, login_page
 from inventory_system.pages.user_shop import user_shop_page
 from inventory_system.services.security import SecurityAndRateLimitMiddleware
-from inventory_system.state.analytics_state import AnalyticsState
 from inventory_system.state.auth_state import AuthState
 from inventory_system.state.cart_state import CartState
 from inventory_system.state.inventory_state import InventoryState
@@ -50,7 +49,6 @@ app.add_page(
     on_load=[
         AuthState.guard_admin_route,
         InventoryState.load_inventory_and_orders,
-        AnalyticsState.seed_initial_telemetry,
     ],
 )
 

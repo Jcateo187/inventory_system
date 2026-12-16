@@ -2376,7 +2376,7 @@ def _admin_dashboard_shell() -> rx.Component:
                             rx.match(
                                 InventoryState.admin_active_tab,
                                 ("inventory", "Warehouse Inventory & Bin Control"),
-                                ("analytics", "Live Charts, Telemetry & FX Studio"),
+                                ("analytics", "Live Charts & FX Valuation Studio"),
                                 ("ledger", "Stock Movement & Adjustment Ledger"),
                                 ("orders", "Purchase Orders & Fulfillment"),
                                 ("carts", "Open Buyer Draft POs"),

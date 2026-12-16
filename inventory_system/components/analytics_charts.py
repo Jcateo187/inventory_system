@@ -1,4 +1,4 @@
-"""ReflexStock Dribbble-Style Reactive Analytics & Live Telemetry Streaming Dashboard (rx.recharts)."""
+"""ReflexStock Dribbble-Style Reactive Analytics & Multi-Currency Valuation Dashboard (rx.recharts)."""
 
 from typing import Any
 
@@ -121,173 +121,6 @@ def _fx_currency_tile(label: str, value: rx.Var[str], sub: str, accent: str) -> 
     )
 
 
-def _live_telemetry_stream_card() -> rx.Component:
-    controls = rx.hstack(
-        rx.box(
-            rx.hstack(
-                rx.box(
-                    width="7px",
-                    height="7px",
-                    border_radius="999px",
-                    background=rx.cond(AnalyticsState.is_streaming, "#10B981", "#9E9EA7"),
-                ),
-                rx.text(
-                    rx.cond(
-                        AnalyticsState.is_streaming,
-                        rx.cond(
-                            AnalyticsState.stream_latency_ms > 0,
-                            f"LIVE • {AnalyticsState.stream_latency_ms}ms",
-                            "LIVE • SYNCING",
-                        ),
-                        "STANDBY",
-                    ),
-                    font_size="10px",
-                    weight="bold",
-                    color=rx.cond(AnalyticsState.is_streaming, "#059669", "#6E6D7A"),
-                    style={"fontFamily": "'IBM Plex Mono', monospace"},
-                ),
-                spacing="1",
-                align="center",
-            ),
-            padding_x="10px",
-            padding_y="5px",
-            border_radius="999px",
-            background=rx.cond(AnalyticsState.is_streaming, "#ECFDF5", "#F8F7F4"),
-            border="1px solid #E7E7E9",
-        ),
-        rx.button(
-            rx.icon(rx.cond(AnalyticsState.is_streaming, "square", "radio"), size=13),
-            rx.cond(AnalyticsState.is_streaming, "Stop Stream", "Start Live Stream"),
-            size="1",
-            radius="full",
-            on_click=AnalyticsState.toggle_live_telemetry_stream,
-            style=rx.cond(
-                AnalyticsState.is_streaming,
-                {
-                    "background": "#0D0C22",
-                    "color": "#FFFFFF",
-                    "fontWeight": "bold",
-                    "cursor": "pointer",
-                },
-                {
-                    "background": "#EA4C89",
-                    "color": "#FFFFFF",
-                    "fontWeight": "bold",
-                    "cursor": "pointer",
-                },
-            ),
-        ),
-        spacing="2",
-        align="center",
-        wrap="wrap",
-    )
-
-    body = rx.vstack(
-        rx.cond(
-            AnalyticsState.stream_error != "",
-            rx.callout(
-                AnalyticsState.stream_error,
-                icon="triangle-alert",
-                color_scheme="crimson",
-                size="1",
-                width="100%",
-            ),
-            rx.fragment(),
-        ),
-        rx.cond(
-            AnalyticsState.has_telemetry_points,
-            rx.box(
-                rx.recharts.line_chart(
-                    rx.recharts.cartesian_grid(stroke_dasharray="3 3", stroke="#E7E7E9"),
-                    rx.recharts.x_axis(data_key="time", tick={"fontSize": 10, "fill": "#6E6D7A"}),
-                    rx.recharts.y_axis(
-                        y_axis_id="left",
-                        tick={"fontSize": 11, "fill": "#EA4C89"},
-                        width=44,
-                    ),
-                    rx.recharts.y_axis(
-                        y_axis_id="right",
-                        orientation="right",
-                        tick={"fontSize": 11, "fill": "#6366F1"},
-                        width=48,
-                    ),
-                    rx.recharts.graphing_tooltip(),
-                    rx.recharts.legend(),
-                    rx.recharts.line(
-                        data_key="stock_units",
-                        y_axis_id="left",
-                        name="Active Stock Units",
-                        stroke="#EA4C89",
-                        stroke_width=2.5,
-                        type_="monotone",
-                        dot=True,
-                        is_animation_active=False,
-                    ),
-                    rx.recharts.line(
-                        data_key="latency_ms",
-                        y_axis_id="right",
-                        name="DB Latency (ms)",
-                        stroke="#6366F1",
-                        stroke_width=2,
-                        type_="monotone",
-                        dot=True,
-                        is_animation_active=False,
-                    ),
-                    data=AnalyticsState.telemetry_points,
-                    width="100%",
-                    height=230,
-                    margin={"top": 8, "right": 8, "left": 0, "bottom": 4},
-                ),
-                width="100%",
-                min_width="0",
-            ),
-            rx.center(
-                rx.text(
-                    rx.cond(
-                        AnalyticsState.is_streaming,
-                        "Collecting live telemetry from Supabase...",
-                        "Click Start Live Stream to begin non-blocking 2.5s telemetry ticks.",
-                    ),
-                    size="2",
-                    color="#6E6D7A",
-                ),
-                height="230px",
-                width="100%",
-                background="#F8F7F4",
-                border_radius="14px",
-            ),
-        ),
-        rx.hstack(
-            rx.text(
-                f"Last tick: {AnalyticsState.stream_last_tick_fmt}",
-                font_size="11px",
-                color="#6E6D7A",
-                style={"fontFamily": "'IBM Plex Mono', monospace"},
-            ),
-            rx.spacer(),
-            rx.text(
-                f"Ticks: {AnalyticsState.stream_ticks_completed} • @rx.event(background=True)",
-                font_size="11px",
-                color="#6E6D7A",
-                style={"fontFamily": "'IBM Plex Mono', monospace"},
-            ),
-            width="100%",
-            wrap="wrap",
-            spacing="2",
-        ),
-        spacing="3",
-        width="100%",
-    )
-
-    return _chart_card(
-        "NON-BLOCKING BACKGROUND STREAM",
-        "Live Warehouse Telemetry Feed",
-        "Streams live Supabase stock totals & query latency asynchronously using background state locking.",
-        body,
-        controls,
-    )
-
-
 def _async_fx_valuation_card() -> rx.Component:
     controls = rx.button(
         rx.icon("refresh-cw", size=13),
@@ -341,7 +174,7 @@ def _async_fx_valuation_card() -> rx.Component:
                 f"Rate: {AnalyticsState.fx_jpy_rate}",
                 "#059669",
             ),
-            columns=rx.breakpoints(initial="1", sm="2"),
+            columns=rx.breakpoints(initial="1", sm="2", lg="4"),
             spacing="3",
             width="100%",
         ),
@@ -350,7 +183,7 @@ def _async_fx_valuation_card() -> rx.Component:
             rx.badge(AnalyticsState.fx_updated_at, color_scheme="gray", variant="soft", radius="full", size="1"),
             rx.spacer(),
             rx.text(
-                "httpx.AsyncClient • @rx.var(cache=True)",
+                "httpx.AsyncClient • @rx.event(background=True) • @rx.var(cache=True)",
                 font_size="10px",
                 color="#6E6D7A",
                 style={"fontFamily": "'IBM Plex Mono', monospace"},
@@ -614,15 +447,9 @@ def _movement_flow_bar_chart_card() -> rx.Component:
 
 
 def analytics_dashboard_section() -> rx.Component:
-    """Complete Dribbble-styled Analytics & Real-Time Streaming view for the Admin Console."""
+    """Complete Dribbble-styled Analytics & Live Multi-Currency Valuation view for the Admin Console."""
     return rx.vstack(
-        rx.grid(
-            _live_telemetry_stream_card(),
-            _async_fx_valuation_card(),
-            columns=rx.breakpoints(initial="1", lg="2"),
-            spacing="4",
-            width="100%",
-        ),
+        _async_fx_valuation_card(),
         rx.grid(
             _stock_vs_reorder_chart_card(),
             _category_valuation_donut_card(),
